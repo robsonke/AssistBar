@@ -33,7 +33,25 @@ Press a hotkey anywhere, say "turn off the living room lights", and Home Assista
 - **Secure sign-in**: the normal Home Assistant login page. No long-lived token to create or paste; a refresh token lives in your keychain.
 - **Finds your server**: Bonjour discovery, or type the URL (also works with Nabu Casa / https).
 
-## Install
+## Download
+
+**Homebrew** (recommended):
+
+```bash
+brew install --cask robsonke/tap/assistbar
+```
+
+**Or** grab `AssistBar-<version>.zip` from the [Releases](https://github.com/robsonke/AssistBar/releases) page, unzip it and move `AssistBar.app` to `/Applications`.
+
+The app is not notarized (that needs a paid Apple Developer account), so macOS blocks the first launch of the zip download. Either right-click the app → **Open** (on macOS 15: System Settings → Privacy & Security → **Open Anyway**), or run:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/AssistBar.app
+```
+
+The Homebrew install does this for you.
+
+## Build from source
 
 You only need the Command Line Tools (`xcode-select --install`), not Xcode.
 
@@ -84,6 +102,10 @@ swift test    # 12 tests, no Home Assistant needed
 - Signing: an ad-hoc signature changes on every build, and macOS then forgets the microphone and notification permissions. `Tools/make-signing-cert.sh` creates a stable local signing certificate, and `build.sh` uses it automatically.
 - Keychain: the refresh token is stored in your login keychain through Apple's `security` tool, so rebuilding never triggers a Keychain prompt.
 - The output volume is restored even if the app crashes while it is lowered.
+
+## Releasing
+
+Bump `CFBundleShortVersionString` in `Resources/Info.plist`, commit, then `git tag v1.1 && git push --tags`. GitHub Actions (`.github/workflows/release.yml`) tests, builds, publishes the release and updates the Homebrew tap (needs a `TAP_TOKEN` secret; without it, copy `assistbar.rb` from the release into the tap). `Tools/release.sh` does the same build locally.
 
 ## License
 

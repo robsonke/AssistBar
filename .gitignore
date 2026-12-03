@@ -1,3 +1,4 @@
 .build/
 AssistBar.app/
 .DS_Store
+dist/
