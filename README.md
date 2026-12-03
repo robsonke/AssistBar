@@ -105,7 +105,15 @@ swift test    # 12 tests, no Home Assistant needed
 
 ## Releasing
 
-Bump `CFBundleShortVersionString` in `Resources/Info.plist`, commit, then `git tag v1.1 && git push --tags`. GitHub Actions (`.github/workflows/release.yml`) tests, builds, publishes the release and updates the Homebrew tap (needs a `TAP_TOKEN` secret; without it, copy `assistbar.rb` from the release into the tap). `Tools/release.sh` does the same build locally.
+Pushing a tag builds and publishes a release automatically (`.github/workflows/release.yml`).
+
+1. Bump `CFBundleShortVersionString` (and `CFBundleVersion`) in `Resources/Info.plist`, then commit and push.
+2. Tag it: `git tag v1.1 && git push --tags`. The tag must match the version from step 1, or the workflow stops.
+3. The workflow runs the tests, builds an ad-hoc signed zip, creates the GitHub release with the zip and the Homebrew cask attached, and updates [robsonke/homebrew-tap](https://github.com/robsonke/homebrew-tap).
+
+One-time setup: the tap update needs a `TAP_TOKEN` repository secret (a fine-grained token with Contents: write on the tap repo). Without it the release still works; copy `assistbar.rb` from the release into the tap's `Casks/` folder yourself.
+
+`Tools/release.sh` runs the same build locally and writes `dist/`.
 
 ## License
 
