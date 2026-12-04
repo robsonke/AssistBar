@@ -28,14 +28,17 @@ final class HUD {
 }
 
 private struct HUDView: View {
+    private let weights: [CGFloat] = [0.6, 1, 0.8, 1, 0.6]  // bar i moves this much with the mic level
+
+    private func barHeight(_ i: Int) -> CGFloat { 4 + CGFloat(model.level) * 18 * weights[i] }
+
     var body: some View {
         HStack(spacing: 10) {
             Circle().fill(.red).frame(width: 9, height: 9)
             Text("Listening").font(.system(size: 13, weight: .medium))
             HStack(spacing: 3) {
-                ForEach([0.6, 1, 0.8, 1, 0.6], id: \.self) { k in
-                    Capsule().fill(.red)
-                        .frame(width: 3, height: 4 + CGFloat(model.level) * 18 * k)
+                ForEach(0..<5, id: \.self) { i in
+                    Capsule().fill(.red).frame(width: 3, height: barHeight(i))
                 }
             }
             .frame(height: 22)
