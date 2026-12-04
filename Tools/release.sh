@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" Resources/Info.plist)
 ZIP="AssistBar-$VERSION.zip"
 
-swift test 2>&1 | tail -3  # pipefail: a failing test stops the release
+swift test 2>&1 | tail -60  # pipefail: a failing test stops the release
 SIGN_ID=- ./build.sh
 mkdir -p dist
 rm -f "dist/$ZIP"

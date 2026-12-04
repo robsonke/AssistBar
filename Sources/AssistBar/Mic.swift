@@ -32,8 +32,9 @@ final class Mic {
         input.installTap(onBus: 0, bufferSize: 4096, format: input.outputFormat(forBus: 0)) { buffer, _ in
             if let ch = buffer.floatChannelData?[0], buffer.frameLength > 0 {
                 let n = Int(buffer.frameLength)
-                let rms = (0..<n).reduce(Float(0)) { $0 + ch[$1] * ch[$1] } / Float(n)
-                onLevel?(min(1, rms.squareRoot() * 10))
+                var sum: Float = 0
+                for i in 0..<n { sum += ch[i] * ch[i] }
+                onLevel?(min(1, (sum / Float(n)).squareRoot() * 10))
             }
             if let pcm = try? converter.convert(buffer) { sink.yield(pcm) }
         }
