@@ -86,6 +86,12 @@ struct MenuView: View {
             Label { Text(m.text).textSelection(.enabled) } icon: {
                 if m.isError { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red) }
             }
+            if m.unreachable {
+                Button(model.retrying ? "Retrying…" : "Retry") { Task { await model.retry(); fitPanel() } }
+                    .controlSize(.small)
+                    .disabled(model.retrying || model.phase != .idle)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)

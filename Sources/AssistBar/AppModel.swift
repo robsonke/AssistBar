@@ -14,7 +14,7 @@ final class NotifyDelegate: NSObject, UNUserNotificationCenterDelegate {
 @MainActor @Observable
 final class AppModel {
     enum Phase { case idle, listening, thinking }
-    struct Message { var text: String; var isError: Bool }
+    struct Message { var text: String; var isError: Bool; var unreachable = false }  // unreachable: Retry can clear it
 
     var phase = Phase.idle {
         didSet {
@@ -44,6 +44,7 @@ final class AppModel {
     var showSettings = false
     var input = ""
     var busy = false  // sign-in / discovery in progress
+    var retrying = false
 
     private let session = Session()
     private let mic = Mic()
@@ -213,7 +214,14 @@ final class AppModel {
         guard signedIn else { return }
         do {
             pipelines = try await withSocket { try await $0.pipelines().list }
+            if message?.unreachable == true { message = nil }  // we're back; other errors (hotkey, mic) stay
         } catch { fail(error) }
+    }
+
+    func retry() async {
+        retrying = true
+        defer { retrying = false }
+        await refreshPipelines()
     }
 
     func hotkeyPressed() {
@@ -318,6 +326,7 @@ final class AppModel {
         guard !cancelled else { return }  // the error is just our own socket close
         if case HAError.authExpired = error { signedIn = false }
         fail(error.localizedDescription)
+        if case HAError.unreachable = error { message?.unreachable = true }
     }
 
     private func fail(_ text: String) {
