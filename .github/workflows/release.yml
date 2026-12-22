@@ -19,13 +19,18 @@ jobs:
       - name: Tag must match the app version
         run: test "v$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Resources/Info.plist)" = "$GITHUB_REF_NAME"
 
+      - name: Tag must carry release notes
+        run: |
+          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"  # checkout drops the tag message
+          test "$(git cat-file -t "refs/tags/$GITHUB_REF_NAME")" = tag
+
       - name: Test, build and zip
         run: Tools/release.sh
 
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/AssistBar-*.zip dist/assistbar.rb --title "AssistBar ${GITHUB_REF_NAME#v}" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" dist/AssistBar-*.zip dist/assistbar.rb --title "AssistBar ${GITHUB_REF_NAME#v}" --notes-from-tag
 
       - name: Update Homebrew tap
         if: env.TAP_TOKEN != ''
