@@ -27,7 +27,7 @@ Press a hotkey anywhere, say "turn off the living room lights", and Home Assista
 - **Live feedback**: a small "Listening" pill with a level meter, and a menu bar icon that shows idle, listening, thinking and error states.
 - **Esc to cancel**: started by accident? Esc drops the request before Home Assistant ever sees it.
 - **Follow-up questions**: "Turn on the kitchen light", then "and in the bedroom?" (conversation is kept for 5 minutes).
-- **Quiet while you talk**: lowers your music while listening and restores it afterwards.
+- **Quiet while you talk**: lowers your Mac volume, and optionally a room speaker (any Home Assistant media player, such as Music Assistant), while listening and restores it afterwards.
 - **Type instead**: a text field in the panel for silent commands.
 - **Your choices**: pick the Assist pipeline and the microphone, optional start/stop sounds, optional notifications, launch at login.
 - **Secure sign-in**: the normal Home Assistant login page. No long-lived token to create or paste; a refresh token lives in your keychain.
@@ -94,7 +94,7 @@ Tests/HACoreTests    unit tests plus a mock Home Assistant WebSocket server
 ```
 
 ```bash
-swift test    # 12 tests, no Home Assistant needed
+swift test    # 13 tests, no Home Assistant needed
 ```
 
 ## Notes

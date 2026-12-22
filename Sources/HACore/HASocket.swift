@@ -36,6 +36,24 @@ public final class HASocket {
         return (list, dig(r, "preferred_pipeline") as? String)
     }
 
+    /// All `media_player` entities, for the "room speaker" picker and ducking.
+    public func mediaPlayers() async throws -> [MediaPlayer] {
+        let states = try await callRaw(["type": "get_states"]) as? [[String: Any]] ?? []
+        return states.compactMap { s in
+            guard let id = s["entity_id"] as? String, id.hasPrefix("media_player.") else { return nil }
+            let name = dig(s, "attributes", "friendly_name") as? String ?? id
+            return MediaPlayer(id: id, name: name, playing: s["state"] as? String == "playing",
+                               volume: dig(s, "attributes", "volume_level") as? Double,
+                               available: s["state"] as? String != "unavailable",
+                               musicAssistant: dig(s, "attributes", "mass_player_type") != nil)
+        }
+    }
+
+    public func setVolume(_ entityID: String, _ level: Double) async throws {
+        _ = try await callRaw(["type": "call_service", "domain": "media_player", "service": "volume_set",
+                               "service_data": ["volume_level": level], "target": ["entity_id": entityID]])
+    }
+
     /// Runs one Assist pipeline. Text mode: intent only. Audio mode: stt → tts, streaming `audio` (16 kHz PCM16).
     /// Returns at `run-end`; throws on pipeline `error` events.
     public func run(pipelineID: String?, text: String?, audio: AsyncStream<Data>?, conversationID: String? = nil,
@@ -78,6 +96,11 @@ public final class HASocket {
 
     /// Sends a command and waits for its `result`.
     func call(_ payload: [String: Any]) async throws -> [String: Any] {
+        try await callRaw(payload) as? [String: Any] ?? [:]
+    }
+
+    /// Like `call`, for commands whose result is not an object (for example a list).
+    func callRaw(_ payload: [String: Any]) async throws -> Any? {
         let id = nextID
         try await send(payload)
         while true {
@@ -86,7 +109,7 @@ public final class HASocket {
             if msg["success"] as? Bool == false {
                 throw HAError.server(dig(msg, "error", "message") as? String ?? "command failed")
             }
-            return msg["result"] as? [String: Any] ?? [:]
+            return msg["result"]
         }
     }
 

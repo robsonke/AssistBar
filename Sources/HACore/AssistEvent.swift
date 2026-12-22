@@ -10,6 +10,15 @@ public struct Pipeline: Identifiable, Hashable {
     public let name: String
 }
 
+public struct MediaPlayer: Identifiable, Hashable {
+    public let id: String
+    public let name: String
+    public let playing: Bool
+    public let volume: Double?  // nil when the player has no volume control
+    public let available: Bool
+    public let musicAssistant: Bool
+}
+
 public enum AssistEvent: Equatable {
     case runStart(handlerID: UInt8?)
     case sttVadEnd

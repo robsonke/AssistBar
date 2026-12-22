@@ -136,6 +136,16 @@ struct MenuView: View {
                     Text("To 10%").tag(Float(0.1))
                 }
             }
+            row("Room speaker") {
+                Picker("", selection: Binding(get: { model.speakerID }, set: model.selectSpeaker)) {
+                    Text("None").tag(String?.none)
+                    let choices = model.speakerChoices
+                    ForEach(choices.music) { Text($0.name).tag(Optional($0.id)) }
+                    if !choices.music.isEmpty && !choices.other.isEmpty { Divider() }
+                    ForEach(choices.other) { Text($0.name).tag(Optional($0.id)) }
+                }
+                .frame(width: 190)  // a long player name would otherwise squeeze the row title to nothing
+            }
             row("Hotkey") {
                 HStack(spacing: 6) {
                     if model.hotkey != .default && !model.recordingHotkey {

@@ -70,6 +70,13 @@ final class MockHA {
         case "assist_pipeline/pipeline/list":
             send(conn, ["id": id, "type": "result", "success": true,
                         "result": ["pipelines": [["id": "p1", "name": "Home"], ["id": "p2", "name": "Fast"]], "preferred_pipeline": "p1"]])
+        case "get_states":
+            send(conn, ["id": id, "type": "result", "success": true, "result": [
+                ["entity_id": "light.x", "state": "on", "attributes": [:]],
+                ["entity_id": "media_player.kitchen", "state": "playing", "attributes": ["friendly_name": "Kitchen", "volume_level": 0.4, "mass_player_type": "unknown"]],
+                ["entity_id": "media_player.tv", "state": "off", "attributes": [:]],
+            ]])
+        case "call_service": send(conn, ["id": id, "type": "result", "success": true, "result": ["context": [:]]])
         case "assist_pipeline/run":
             send(conn, ["id": id, "type": "result", "success": true, "result": NSNull()])
             event(conn, id, "run-start", ["runner_data": ["stt_binary_handler_id": 7]])
@@ -91,6 +98,23 @@ struct MockSocketTests {
         let r = try await socket.pipelines()
         #expect(r.list.map(\.name) == ["Home", "Fast"])
         #expect(r.preferred == "p1")
+    }
+
+    @Test func mediaPlayersAndVolume() async throws {
+        let mock = try MockHA()
+        let socket = HASocket(baseURL: await mock.start())
+        defer { socket.close() }
+        try await socket.authenticate(token: "t")
+        let players = try await socket.mediaPlayers()
+        #expect(players.map(\.id) == ["media_player.kitchen", "media_player.tv"])
+        #expect(players[0].playing && players[0].volume == 0.4 && players[0].name == "Kitchen")
+        #expect(players[0].musicAssistant && players[0].available && !players[1].musicAssistant)
+        #expect(!players[1].playing && players[1].volume == nil)
+        try await socket.setVolume("media_player.kitchen", 0.1)
+        let cmd = mock.commands.first { $0["type"] as? String == "call_service" }!
+        #expect(cmd["service"] as? String == "volume_set")
+        #expect(dig(cmd, "service_data", "volume_level") as? Double == 0.1)
+        #expect(dig(cmd, "target", "entity_id") as? String == "media_player.kitchen")
     }
 
     @Test func textRun() async throws {

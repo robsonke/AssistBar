@@ -19,6 +19,8 @@ final class AppModel {
     var phase = Phase.idle {
         didSet {
             HUD.shared.show(phase == .listening)
+            if phase == .listening && oldValue != .listening { duckSpeaker() }
+            else if phase == .idle { restoreSpeakerWhenQuiet() }
             if phase == .idle { escapeListener.unregister(); level = 0 }
             else if !escapeListener.register(.escape), !escapeWarned {  // only grabbed while busy
                 escapeWarned = true
@@ -41,6 +43,8 @@ final class AppModel {
     var duck = UserDefaults.standard.object(forKey: "duck") as? Float ?? 0.25  // factor of current volume; 0 = off
     var notifyReplies = UserDefaults.standard.object(forKey: "notifyReplies") as? Bool ?? true
     var soundCues = UserDefaults.standard.bool(forKey: "soundCues")  // start/stop chime, off by default
+    var players: [MediaPlayer] = []
+    var speakerID = UserDefaults.standard.string(forKey: "duckPlayer")  // room speaker to lower while listening
     var showSettings = false
     var input = ""
     var busy = false  // sign-in / discovery in progress
@@ -58,6 +62,11 @@ final class AppModel {
     private var conversation: (id: String, at: Date)?  // lets follow-up questions refer to the last one
     private let notifyDelegate = NotifyDelegate()
     private var player: AVPlayer?
+    private var replyPlaying = false  // the room speaker stays lowered until the spoken reply has finished
+    private var replyObservers: [NSObjectProtocol] = []
+    private var replyTimeout: Task<Void, Never>?
+    private var speakerTask: Task<Void, Never>?  // duck and restore run one after another, never overlapping
+    private static let speakerKey = "duckedSpeaker"  // [id, original volume]; survives a crash
 
     /// File name in Resources/MenuBar.
     var menuBarIcon: String {
@@ -79,6 +88,7 @@ final class AppModel {
     func start() {
         OutputDucker.recoverAfterCrash()
         signedIn = session.isSignedIn
+        restoreSpeaker()  // a crash while the speaker was lowered
         UNUserNotificationCenter.current().delegate = notifyDelegate
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { _, _ in }
         hotkeyListener.onPress = { [weak self] in MainActor.assumeIsolated { self?.hotkeyPressed() } }
@@ -160,6 +170,11 @@ final class AppModel {
         UserDefaults.standard.set(factor, forKey: "duck")
     }
 
+    func selectSpeaker(_ id: String?) {
+        speakerID = id
+        UserDefaults.standard.set(id, forKey: "duckPlayer")
+    }
+
     func setSoundCues(_ on: Bool) {
         soundCues = on
         UserDefaults.standard.set(on, forKey: "soundCues")
@@ -214,6 +229,7 @@ final class AppModel {
         guard signedIn else { return }
         do {
             pipelines = try await withSocket { try await $0.pipelines().list }
+            players = try await withSocket(track: false) { try await $0.mediaPlayers() }.sorted { $0.name < $1.name }
             if message?.unreachable == true { message = nil }  // we're back; other errors (hotkey, mic) stay
         } catch { fail(error) }
     }
@@ -224,10 +240,74 @@ final class AppModel {
         await refreshPipelines()
     }
 
+    // MARK: room speaker
+
+    /// Reachable players (plus the saved choice so it never vanishes), Music Assistant ones listed apart.
+    var speakerChoices: (music: [MediaPlayer], other: [MediaPlayer]) {
+        let shown = players.filter { $0.available || $0.id == speakerID }.sorted { $0.name < $1.name }
+        return (shown.filter(\.musicAssistant), shown.filter { !$0.musicAssistant })
+    }
+
+    private func duckSpeaker() {
+        guard let id = speakerID, duck > 0, signedIn else { return }
+        let prev = speakerTask
+        speakerTask = Task {
+            await prev?.value
+            guard UserDefaults.standard.array(forKey: Self.speakerKey) == nil else { return }  // already lowered by the previous request
+            await quietly { socket in
+                // Only a player that is playing now; an idle or paused one is left alone.
+                guard let p = try await socket.mediaPlayers().first(where: { $0.id == id && $0.playing }),
+                      let v = p.volume else { return }
+                UserDefaults.standard.set([id, v], forKey: Self.speakerKey)
+                try await socket.setVolume(id, v * Double(self.duck))
+            }
+        }
+    }
+
+    /// Keeps the speaker lowered while the reply plays, so you can hear it over the music.
+    private func holdForReply(_ item: AVPlayerItem) {
+        guard speakerID != nil else { return }
+        replyPlaying = true
+        let center = NotificationCenter.default
+        replyObservers = [AVPlayerItem.didPlayToEndTimeNotification, AVPlayerItem.failedToPlayToEndTimeNotification].map {
+            center.addObserver(forName: $0, object: item, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.endReply() } }
+        }
+        replyTimeout = Task { try? await Task.sleep(for: .seconds(30)); if !Task.isCancelled { endReply() } }  // never stay lowered if playback stalls
+    }
+
+    /// Stops the reply (if any) and lets the speaker come back.
+    private func endReply() {
+        player?.pause()
+        replyObservers.forEach(NotificationCenter.default.removeObserver)
+        replyObservers = []
+        replyTimeout?.cancel()
+        replyPlaying = false
+        restoreSpeakerWhenQuiet()
+    }
+
+    private func restoreSpeakerWhenQuiet() { if phase == .idle && !replyPlaying { restoreSpeaker() } }
+
+    private func restoreSpeaker() {
+        let prev = speakerTask
+        speakerTask = Task {
+            await prev?.value
+            guard let saved = UserDefaults.standard.array(forKey: Self.speakerKey), let id = saved.first as? String,
+                  let v = saved.last as? Double else { return }
+            await quietly { try await $0.setVolume(id, v) }
+            UserDefaults.standard.removeObject(forKey: Self.speakerKey)
+        }
+    }
+
+    /// Speaker ducking is best effort: a failure must not show an error or stop the voice run.
+    private func quietly(_ body: @escaping (HASocket) async throws -> Void) async {
+        try? await withSocket(track: false, body)
+    }
+
     func hotkeyPressed() {
         switch phase {
         case .idle:
             guard signedIn else { return fail("Sign in first.") }
+            endReply()  // a reply still playing from the last request
             phase = .listening  // set now, not inside the task, so a second quick press can't start another run
             Task { await runVoice() }
         case .listening: mic.stop()  // manual stop; HA still answers what it heard
@@ -241,7 +321,7 @@ final class AppModel {
         cancelled = true
         openSocket?.close()
         mic.stop()
-        player?.pause()
+        endReply()
     }
 
     func sendText() async {
@@ -295,7 +375,9 @@ final class AppModel {
             if notifyReplies { notify(title: "Home Assistant", body: reply) }
         case .ttsEnd(let url):
             if let base = session.baseURL, let u = URL(string: url, relativeTo: base)?.absoluteURL {
-                player = AVPlayer(url: u)
+                let item = AVPlayerItem(url: u)
+                player = AVPlayer(playerItem: item)
+                holdForReply(item)
                 player?.play()
             }
         default: break
@@ -303,12 +385,13 @@ final class AppModel {
     }
 
     /// Connects and authenticates; on a rejected token, refreshes once and retries.
-    private func withSocket<T>(_ body: (HASocket) async throws -> T) async throws -> T {
+    /// `track: false` keeps `openSocket` free for the Assist run, so Esc never closes a side connection.
+    private func withSocket<T>(track: Bool = true, _ body: (HASocket) async throws -> T) async throws -> T {
         guard let base = session.baseURL else { throw HAError.notSignedIn }
         for attempt in 0..<2 {
             let socket = HASocket(baseURL: base)
-            openSocket = socket
-            defer { socket.close(); openSocket = nil }
+            if track { openSocket = socket }
+            defer { socket.close(); if track { openSocket = nil } }
             do {
                 try await socket.authenticate(token: try await session.accessToken(force: attempt == 1))
                 return try await body(socket)
